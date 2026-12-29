@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Astro Buts</title>
+<style>
+body{margin:0;overflow:hidden;background:#141a33;color:#f4f6ff;font:15px system-ui,sans-serif}
+#menu{position:fixed;inset:0;margin:auto;width:min(340px,86vw);height:max-content;background:#222b52;padding:22px;border-radius:14px}
+input,button{width:100%;box-sizing:border-box;padding:11px;margin:5px 0;border:0;border-radius:8px;font:inherit}
+button{background:#ffc93c;color:#141a33;font-weight:700;cursor:pointer}
+#hud{position:fixed;top:8px;width:100%;text-align:center;font-size:24px;font-weight:800;text-shadow:0 2px 4px #000}
+#boost{position:fixed;right:20px;bottom:16px;font-size:44px;font-weight:800;color:#ffc93c}
+</style></head><body>
+<div id="hud"></div><div id="boost"></div>
+<div id="menu">
+<h1>Astro Buts</h1>
+<button id="solo">Jouer contre un robot</button>
+<button id="host">Créer un salon</button>
+<input id="code" placeholder="Code du salon" maxlength="5">
+<button id="join">Rejoindre le salon</button>
+<p id="msg">ZQSD ou flèches : conduire et pivoter en l'air. Espace : saut, puis second saut ou figure avec une direction. Maj : boost. E : dérapage. A / D + E en l'air : tonneau. C : caméra balle.</p>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.2/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), W=40,L=60,H=22,GW=11,GH=8,BR=2,CR=1.4;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x141a33);
+const cam=new THREE.PerspectiveCamera(75,1,.1,600);
+const ren=new THREE.WebGLRenderer({antialias:true});ren.shadowMap.enabled=true;document.body.prepend(ren.domElement);
+const size=()=>{ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()};onresize=size;size();
+scene.add(new THREE.HemisphereLight(0xbcd0ff,0x30251c,.8));
+const sun=new THREE.DirectionalLight(0xfff0d0,1);sun.position.set(30,60,20);sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-70,right:70,top:70,bottom:-70});sun.shadow.mapSize.set(2048,2048);scene.add(sun);
+function mesh(g,color,x=0,y=0,z=0,p=scene,o={}){const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:.5,metalness:.3,...o}));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
+const box=(a,b,c)=>new THREE.BoxGeometry(a,b,c);
+// Arène octogonale
+for(let i=0;i<12;i++)mesh(box(W*2,1,10),i%2?0x3d5a6c:0x466779,0,-.5,-55+i*10);
+const planes=[[1,0,W],[-1,0,W],[0,1,L],[0,-1,L]];
+const k=Math.SQRT1_2;for(const a of[-1,1])for(const b of[-1,1])planes.push([a*k,b*k,(W+L-14)*k]);
+function wall(x1,z1,x2,z2,y=0,h=H){const len=Math.hypot(x2-x1,z2-z1);const m=mesh(box(len,h,.3),0x8fb4ff,(x1+x2)/2,y+h/2,(z1+z2)/2,scene,{transparent:true,opacity:.12,depthWrite:false});m.rotation.y=-Math.atan2(z2-z1,x2-x1);m.castShadow=false;
+ mesh(box(len,.4,.6),0xffc93c,0,-h/2+.2,0,m)}
+for(const s of[-1,1]){wall(s*W,-L+14,s*W,L-14);for(const t of[-1,1]){wall(s*W,t*(L-14),s*(W-14),t*L);wall(s*(W-14),t*L,s*GW,t*L)}
+ wall(-GW,s*L,GW,s*L,GH,H-GH);const c=s>0?0xff7a45:0x35d0ba;
+ for(const x of[-GW,GW])mesh(box(.8,GH,.8),c,x,GH/2,s*L,scene,{emissive:c});mesh(box(GW*2,.8,.8),c,0,GH,s*L,scene,{emissive:c});
+ wall(-GW,s*(L+8),GW,s*(L+8),0,GH)}
+mesh(new THREE.TorusGeometry(10,.2,6,64),0xffffff,0,.02,0).rotation.x=Math.PI/2;
+const pads=[[0,0],[-30,0],[30,0],[-24,-40],[24,-40],[-24,40],[24,40],[0,-28],[0,28],[-14,-12],[14,-12],[-14,12],[14,12]].map(([x,z],i)=>({x,z,big:i>0&&i<7,t:0}));
+pads.forEach(p=>p.m=mesh(new THREE.CylinderGeometry(p.big?2:1,p.big?2:1,.2,20),0xffc93c,p.x,.1,p.z,scene,{emissive:0x996600}));
+const ballM=mesh(new THREE.IcosahedronGeometry(BR,2),0xe8ecf5,0,BR,0,scene,{flatShading:true,metalness:.6,roughness:.3});
+function carMesh(team){const g=new THREE.Group(),c=team?0xff7a45:0x35d0ba;g.rotation.order='YXZ';
+ mesh(box(2,.6,3.4),c,0,0,0,g,{metalness:.7,roughness:.25});mesh(box(1.5,.6,1.5),0x1b2038,0,.55,-.3,g,{metalness:.9,roughness:.1});mesh(box(2.2,.15,.6),c,0,.8,-1.6,g);
+ for(const x of[-1.1,1.1])for(const z of[-1.1,1.1])mesh(new THREE.CylinderGeometry(.55,.55,.45,16),0x111111,x,-.25,z,g).rotation.z=Math.PI/2;
+ g.flame=mesh(new THREE.ConeGeometry(.45,2.2,10),0xffc93c,0,0,-2.8,g,{emissive:0xff8800});g.flame.rotation.x=-Math.PI/2;scene.add(g);return g}
+// Simulation (hôte)
+const cars={},ball={p:new THREE.Vector3(),v:new THREE.Vector3()};let score=[0,0],time=300,pause=0;
+const newCar=team=>({team,p:new THREE.Vector3(),v:new THREE.Vector3(),yaw:0,pitch:0,roll:0,boost:33,in:{},jumps:0,prev:false,flip:0,fx:0,fz:0,ground:true,fire:false});
+function kickoff(){ball.p.set(0,BR,0);ball.v.set(0,0,0);const n=[0,0];for(const c of Object.values(cars)){const i=n[c.team]++,s=c.team?1:-1;c.p.set([0,-12,12][i%3],1,s*30);c.v.set(0,0,0);c.yaw=c.team?Math.PI:0;c.pitch=c.roll=0;c.boost=33}}
+function walls(o,r,bounce){const p=o.p,v=o.v;
+ if(Math.abs(p.z)>L-r&&Math.abs(p.x)<GW&&p.y<GH){ // dans la cage
+  if(Math.abs(p.z)>L){if(Math.abs(p.x)>GW-r){p.x=Math.sign(p.x)*(GW-r);v.x*=-bounce}if(p.y>GH-r){p.y=GH-r;v.y*=-bounce}}
+  if(Math.abs(p.z)>L+8-r){p.z=Math.sign(p.z)*(L+8-r);v.z*=-bounce}
+ }else for(const[nx,nz,d]of planes){const over=p.x*nx+p.z*nz-(d-r);if(over>0){p.x-=nx*over;p.z-=nz*over;const vn=v.x*nx+v.z*nz;if(vn>0){v.x-=(1+bounce)*vn*nx;v.z-=(1+bounce)*vn*nz}}}
+ if(p.y<r){p.y=r;if(v.y<0)v.y=v.y<-3?-v.y*bounce:0}if(p.y>H-r){p.y=H-r;v.y=-Math.abs(v.y)*bounce}}
+function bot(c){const t=ball.p.clone();t.z+=c.team?3:-3;let a=Math.atan2(t.x-c.p.x,t.z-c.p.z)-c.yaw;a=Math.atan2(Math.sin(a),Math.cos(a));c.in={f:1,s:Math.max(-1,Math.min(1,a*2)),b:Math.abs(a)<.2,j:ball.p.y>4&&c.p.distanceTo(ball.p)<8}}
+function stepCar(c,dt){const i=c.in,f=i.f||0,s=i.s||0,press=i.j&&!c.prev;c.prev=i.j;
+ const fx=Math.sin(c.yaw),fz=Math.cos(c.yaw);c.fire=!!i.b&&c.boost>0;c.ground=c.p.y<=1.05&&c.v.y<=.1;
+ if(c.ground){c.jumps=0;c.pitch=c.roll=c.flip=0;let fs=c.v.x*fx+c.v.z*fz,side=c.v.x*fz-c.v.z*fx;
+  if(f)fs+=f*(f*fs<0?50:Math.abs(fs)<24?24:0)*dt;else fs*=1-.8*dt;
+  c.yaw+=s*2.6*dt*Math.max(-1,Math.min(1,fs/10))*(i.d?1.5:1);side*=Math.exp(-(i.d?1.5:12)*dt);
+  c.v.x=fx*fs+fz*side;c.v.z=fz*fs-fx*side;
+ }else{if(c.flip>0){c.flip-=dt;c.pitch+=c.fx*12.6*dt;c.roll+=c.fz*12.6*dt;if(c.flip<=0)c.pitch=c.roll=0}
+  else{c.pitch-=f*3*dt;if(i.d)c.roll+=s*4*dt;else c.yaw+=s*2.6*dt}}
+ if(press){if(c.ground){c.v.y=10;c.p.y=1.1;c.jumps=1;c.air=0}else if(c.jumps<2){c.jumps=2;
+   if(f||s){c.flip=.5;c.fx=f;c.fz=-s;c.v.y=2;c.v.x+=(fx*f+fz*s)*12;c.v.z+=(fz*f-fx*s)*12}else c.v.y+=10}}
+ if(c.fire){c.boost-=30*dt;const cp=Math.cos(c.pitch);c.v.x+=fx*cp*30*dt;c.v.y+=Math.sin(c.pitch)*40*dt;c.v.z+=fz*cp*30*dt}
+ c.v.y-=20*dt;const h=Math.hypot(c.v.x,c.v.z);if(h>42){c.v.x*=42/h;c.v.z*=42/h}
+ c.p.addScaledVector(c.v,dt);walls(c,1,0);
+ for(const p of pads)if(!p.t&&c.boost<100&&c.p.y<3&&Math.hypot(c.p.x-p.x,c.p.z-p.z)<(p.big?3:2)){c.boost=p.big?100:Math.min(100,c.boost+12);p.t=p.big?10:4}}
+function hit(a,b,r,ma,mb){const n=b.p.clone().sub(a.p),d=n.length();if(d>=r||!d)return;n.divideScalar(d);
+ const over=r-d,rel=a.v.clone().sub(b.v).dot(n),t=ma+mb;a.p.addScaledVector(n,-over*mb/t);b.p.addScaledVector(n,over*ma/t);
+ if(rel>0){a.v.addScaledVector(n,-1.7*rel*mb/t);b.v.addScaledVector(n,1.7*rel*ma/t);if(mb<1)b.v.y+=rel*.15}}
+function step(dt){const list=Object.values(cars);for(const p of pads)p.t=Math.max(0,p.t-dt);
+ if(pause>0){pause-=dt;if(pause<=0){if(time<=0){score=[0,0];time=300}kickoff()}return}
+ time-=dt;if(time<=0&&score[0]!=score[1]){time=0;pause=6;return}
+ for(const c of list){if(c.bot)bot(c);stepCar(c,dt)}
+ ball.v.y-=13*dt;ball.v.multiplyScalar(1-.1*dt);ball.v.clampLength(0,60);ball.p.addScaledVector(ball.v,dt);
+ list.forEach((c,n)=>{hit(c,ball,CR+BR,1,.3);for(let m=n+1;m<list.length;m++)hit(c,list[m],CR*2,1,1)});
+ walls(ball,BR,.65);
+ if(Math.abs(ball.p.z)>L+BR){score[ball.p.z>0?0:1]++;pause=3}}
+// Réseau
+let peer,conns=[],host=false,me='h',state=null,playing=false;const meshes={},keys={};let ballCam=true;
+onkeydown=e=>{if(playing){e.preventDefault();if(e.code=='KeyC'&&!e.repeat)ballCam=!ballCam}keys[e.code]=true};onkeyup=e=>keys[e.code]=false;onblur=()=>{for(const k in keys)keys[k]=false};
+const input=()=>{const k=(a,b)=>keys[a]||keys[b]?1:0;return{f:k('KeyW','ArrowUp')-k('KeyS','ArrowDown'),s:k('KeyA','ArrowLeft')-k('KeyD','ArrowRight'),j:!!keys.Space,b:!!(keys.ShiftLeft||keys.ShiftRight),d:!!keys.KeyE}};
+const snap=()=>({c:Object.entries(cars).map(([id,c])=>[id,c.p.x,c.p.y,c.p.z,c.yaw,c.pitch,c.roll,c.team,c.boost,c.fire]),b:ball.p.toArray(),s:score,t:time,g:pause>0,p:pads.map(p=>!p.t)});
+const start=()=>{playing=true;$('menu').style.display='none';document.activeElement.blur()};
+const say=t=>$('msg').textContent=t;
+$('solo').onclick=()=>{host=true;cars.h=newCar(0);cars.bot=newCar(1);cars.bot.bot=true;kickoff();start()};
+$('host').onclick=()=>{const code=Math.random().toString(36).slice(2,7).toUpperCase();say('Création du salon…');peer=new Peer('astrobuts-'+code);
+ peer.on('open',()=>{host=true;cars.h=newCar(0);kickoff();start();me='h';document.title='Salon '+code;$('hud').dataset.code=code});
+ peer.on('error',e=>say('Connexion impossible ('+e.type+'). Réessayez.'));
+ peer.on('connection',c=>{c.on('open',()=>{if(Object.keys(cars).length>=6)return c.close();conns.push(c);const n=Object.values(cars).filter(x=>x.team==0).length,m=Object.keys(cars).length;cars[c.peer]=newCar(n>m-n?1:0);kickoff()});
+  c.on('data',d=>{if(cars[c.peer])cars[c.peer].in=d});c.on('close',()=>{delete cars[c.peer];conns=conns.filter(x=>x!=c)})})};
+$('join').onclick=()=>{const code=$('code').value.trim().toUpperCase();if(!code)return say('Entrez le code du salon.');say('Connexion…');peer=new Peer();
+ peer.on('error',e=>say('Salon introuvable ou connexion bloquée ('+e.type+').'));
+ peer.on('open',id=>{me=id;const c=peer.connect('astrobuts-'+code);c.on('open',()=>{conns=[c];start()});c.on('data',d=>state=d);c.on('close',()=>location.reload())})};
+// Affichage
+let last=performance.now(),acc=0,net=0;const look=new THREE.Vector3();
+function frame(now){requestAnimationFrame(frame);const dt=Math.min(.1,(now-last)/1000);last=now;
+ if(host){cars.h.in=input();acc+=dt;while(acc>1/120){step(1/120);acc-=1/120}state=snap()}
+ net+=dt;if(net>1/30){net=0;for(const c of conns)if(c.open)c.send(host?state:input())}
+ if(state){const a=1-Math.exp(-25*dt),seen={};let mine;
+  for(const[id,x,y,z,yaw,pitch,roll,team,boost,fire]of state.c){seen[id]=1;const m=meshes[id]||(meshes[id]=carMesh(team));m.position.lerp(new THREE.Vector3(x,y,z),a);m.rotation.set(-pitch,yaw,roll);m.flame.visible=fire;if(id==me)mine={m,yaw,boost}}
+  for(const id in meshes)if(!seen[id]){scene.remove(meshes[id]);delete meshes[id]}
+  ballM.position.lerp(new THREE.Vector3(...state.b),a);ballM.rotation.x+=dt;state.p.forEach((v,i)=>pads[i].m.visible=v);
+  const t=Math.max(0,Math.ceil(state.t)),code=$('hud').dataset.code;
+  $('hud').textContent=(state.g?'BUT !  ':'')+`Turquoise ${state.s[0]}   ${state.t<=0&&!state.g?'Prolongation':Math.floor(t/60)+':'+String(t%60).padStart(2,'0')}   ${state.s[1]} Orange`+(code?`  (salon ${code})`:'');
+  if(mine){$('boost').textContent=Math.max(0,Math.round(mine.boost));const p=mine.m.position;
+   const d=ballCam?ballM.position.clone().sub(p).setY(0).normalize():new THREE.Vector3(Math.sin(mine.yaw),0,Math.cos(mine.yaw));
+   cam.position.lerp(p.clone().addScaledVector(d,-11).add(new THREE.Vector3(0,5,0)),1-Math.exp(-9*dt));
+   look.copy(ballCam?ballM.position:p.clone().addScaledVector(d,8));cam.lookAt(look)}
+ }else{cam.position.set(50,40,-70);cam.lookAt(0,0,0)}
+ ren.render(scene,cam)}
+requestAnimationFrame(frame);
+</script></body></html>
