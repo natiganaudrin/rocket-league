@@ -17,7 +17,7 @@ button{background:#ffc93c;color:#141a33;font-weight:700;cursor:pointer}
 <button id="host">Créer un salon</button>
 <input id="code" placeholder="Code du salon" maxlength="5">
 <button id="join">Rejoindre le salon</button>
-<p id="msg">ZQSD ou flèches : conduire, et incliner en l'air. A / E : tonneau. Espace : saut, double saut, figure avec une direction. Maj : boost. X : dérapage. C : caméra balle. Roulez vite pour monter aux murs et au plafond.</p>
+<p id="msg">ZQSD ou flèches : conduire, et incliner en l'air. A / E (ou X + gauche/droite) : tonneau. Espace : saut, double saut, figure avec une direction. Maj : boost. X : dérapage. C : caméra balle. Roulez vite pour monter aux murs et au plafond.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.2/peerjs.min.js"></script>
@@ -84,19 +84,19 @@ function walls(o,r,bounce){const p=o.p,v=o.v;
 function bot(c){const t=ball.p.clone();t.z+=c.team?3:-3;t.sub(c.p).applyQuaternion(c.q.clone().invert());const a=Math.atan2(t.x,t.z);c.in={f:1,s:Math.max(-1,Math.min(1,a*2)),b:Math.abs(a)<.2,j:ball.p.y>4&&c.p.distanceTo(ball.p)<8}}
 function stepCar(c,dt){const i=c.in,f=i.f||0,s=i.s||0,press=i.j&&!c.prev;c.prev=i.j;
  let up=V(0,1,0).applyQuaternion(c.q),fwd=V(0,0,1).applyQuaternion(c.q);const t=surf(c.p,1),touch=t&&t.depth>-.35;
- const was=c.ground;c.ground=!!touch&&up.dot(t.N)>.5&&(c.air==0||c.air>.2)&&(t.N.y>.7||c.v.length()>9);
+ const was=c.ground;c.ground=!!touch&&up.dot(t.N)>.5&&(c.air==0||c.air>.2)&&(t.N.y>.7||c.v.length()>(was?6:9));
  if(c.ground){const N=t.N;c.q.premultiply(Quat().setFromUnitVectors(up,N));fwd.set(0,0,1).applyQuaternion(c.q);up=N;
-  c.p.addScaledVector(N,t.depth);c.v.addScaledVector(N,-c.v.dot(N));let fs=c.v.dot(fwd);const side=c.v.clone().addScaledVector(fwd,-fs);
+  c.p.addScaledVector(N,t.depth);const speed=c.v.length(),vn=c.v.dot(N);c.v.addScaledVector(N,-vn);if(was&&Math.abs(vn)<speed*.5)c.v.setLength(speed);let fs=c.v.dot(fwd);const side=c.v.clone().addScaledVector(fwd,-fs);
   if(f)fs+=f*(f*fs<0?50:Math.abs(fs)<26?24:0)*dt;else fs*=1-.8*dt;
   c.q.premultiply(Quat().setFromAxisAngle(N,s*2.6*dt*Math.max(-1,Math.min(1,fs/10))*(i.d?1.5:1)));
   c.v.set(0,0,1).applyQuaternion(c.q).multiplyScalar(fs).addScaledVector(side,Math.exp(-(i.d?1.5:12)*dt));
   c.v.addScaledVector(V(0,-12,0).addScaledVector(N,12*N.y),dt);c.jumps=c.air=c.flip=0;c.w.set(0,0,0)}
  else{if(was&&!c.air){c.jumps=1;c.air=.001}c.air+=dt;c.v.y-=20*dt;
   if(c.flip>0){c.flip-=dt;c.q.multiply(Quat().setFromEuler(new THREE.Euler(c.fx*11.4*dt,0,c.fz*11.4*dt)))}
-  else{const a=Math.min(1,9*dt);c.w.x+=(f*5.5-c.w.x)*a;c.w.y+=(s*4.5-c.w.y)*a;c.w.z+=((i.r||0)*6-c.w.z)*a;c.q.multiply(Quat().setFromEuler(new THREE.Euler(c.w.x*dt,c.w.y*dt,c.w.z*dt)))}
-  if(touch&&up.dot(t.N)<.5&&t.depth>-.1)c.q.premultiply(Quat().slerp(Quat().setFromUnitVectors(up,t.N),Math.min(1,5*dt)))}
+  else{const a=Math.min(1,9*dt);c.w.x+=(f*5.5-c.w.x)*a;c.w.y+=((i.d?0:s*4.5)-c.w.y)*a;c.w.z+=((i.r||(i.d?-s:0))*6-c.w.z)*a;c.q.multiply(Quat().setFromEuler(new THREE.Euler(c.w.x*dt,c.w.y*dt,c.w.z*dt)))}
+  if(touch&&up.dot(t.N)<.5&&t.depth>-.1&&c.flip<=0&&!f&&!s&&!i.r)c.q.premultiply(Quat().slerp(Quat().setFromUnitVectors(up,t.N),Math.min(1,5*dt)))}
  if(press){if(c.ground){c.v.addScaledVector(up,11);c.ground=false;c.jumps=1;c.air=.001}else if(c.jumps<2&&c.air<1.5){c.jumps=2;
-   if(f||s){const d=V(fwd.x,0,fwd.z).normalize();c.v.y=2;c.v.x+=(d.x*f+d.z*s)*13;c.v.z+=(d.z*f-d.x*s)*13;c.flip=.55;c.fx=f;c.fz=-s}else c.v.addScaledVector(up,10)}}
+   if(f||s){const d=V(fwd.x,0,fwd.z).normalize();c.v.y=2;c.v.x+=(d.x*f+d.z*s)*13;c.v.z+=(d.z*f-d.x*s)*13;c.flip=.55;const m=Math.hypot(f,s);c.fx=f/m;c.fz=-s/m;c.w.set(0,0,0)}else c.v.addScaledVector(up,10)}}
  c.fire=!!i.b&&c.boost>0;if(c.fire){c.boost-=30*dt;c.v.addScaledVector(fwd,32*dt)}
  c.v.clampLength(0,44);c.p.addScaledVector(c.v,dt);walls(c,1,0);c.q.normalize();
  for(const p of pads)if(!p.t&&c.boost<100&&c.p.y<3&&Math.hypot(c.p.x-p.x,c.p.z-p.z)<(p.big?3:2)){c.boost=p.big?100:Math.min(100,c.boost+12);p.t=p.big?10:4}}
@@ -128,7 +128,7 @@ $('join').onclick=()=>{const code=$('code').value.trim().toUpperCase();if(!code)
  peer.on('error',e=>say('Salon introuvable ou connexion bloquée ('+e.type+').'));
  peer.on('open',id=>{me=id;const c=peer.connect('astrobuts-'+code);c.on('open',()=>{conns=[c];start()});c.on('data',d=>state=d);c.on('close',()=>location.reload())})};
 // Affichage
-let last=performance.now(),acc=0,net=0;const look=new THREE.Vector3();
+let last=performance.now(),acc=0,net=0;const off=V(0,5,-11),hd=V(0,0,1);
 function frame(now){requestAnimationFrame(frame);const dt=Math.min(.1,(now-last)/1000);last=now;
  if(host){cars.h.in=input();acc+=dt;while(acc>1/120){step(1/120);acc-=1/120}state=snap()}
  net+=dt;if(net>1/30){net=0;for(const c of conns)if(c.open)c.send(host?state:input())}
@@ -140,11 +140,13 @@ function frame(now){requestAnimationFrame(frame);const dt=Math.min(.1,(now-last)
   ballM.position.lerp(new THREE.Vector3(...state.b),a);ballM.rotation.x+=dt;state.p.forEach((v,i)=>pads[i].m.visible=v);
   const t=Math.max(0,Math.ceil(state.t)),code=$('hud').dataset.code;
   $('hud').textContent=(state.g?'BUT !  ':'')+`Turquoise ${state.s[0]}   ${state.t<=0&&!state.g?'Prolongation':Math.floor(t/60)+':'+String(t%60).padStart(2,'0')}   ${state.s[1]} Orange`+(code?`  (salon ${code})`:'');
-  if(mine){$('boost').textContent=Math.max(0,Math.round(mine.boost));const p=mine.m.position,up=mine.ground?V(0,1,0).applyQuaternion(mine.m.quaternion):V(0,1,0);
-   const d=ballCam?ballM.position.clone().sub(p).normalize():V(0,0,1).applyQuaternion(mine.m.quaternion);
-   const want=p.clone().addScaledVector(d,-11).addScaledVector(up,4.5),t=surf(want,1);if(t&&t.depth>0)want.addScaledVector(t.N,t.depth);
-   const e=1-Math.exp(-9*dt);cam.position.lerp(want,e);cam.up.lerp(ballCam?V(0,1,0):up,e*.5).normalize();
-   look.lerp(ballCam?ballM.position:p.clone().addScaledVector(d,8),1-Math.exp(-18*dt));cam.lookAt(look)}
+  if(mine){$('boost').textContent=Math.max(0,Math.round(mine.boost));const p=mine.m.position,q=mine.m.quaternion,up=mine.ground?V(0,1,0).applyQuaternion(q):V(0,1,0),fwd=V(0,0,1).applyQuaternion(q);
+   let want,target,camUp=V(0,1,0);
+   if(ballCam){const t=ballM.position.clone().sub(p).setY(0);if(t.length()>3)hd.copy(t.normalize());want=hd.clone().multiplyScalar(-11).addScaledVector(up,4.5);if(up.y<.9)want.y+=1;target=ballM.position}
+   else{if(mine.ground){if(up.y>.7)hd.copy(fwd).setY(0).normalize();else if(up.y>-.7)hd.copy(up).setY(0).normalize().negate()}
+    const d=mine.ground?fwd:hd;camUp=up;want=d.clone().multiplyScalar(-11).addScaledVector(up,4.5);target=p.clone().addScaledVector(d,8).addScaledVector(up,1)}
+   off.lerp(want,1-Math.exp(-8*dt));cam.position.copy(p).add(off);const t=surf(cam.position,1);if(t&&t.depth>0)cam.position.addScaledVector(t.N,t.depth);
+   const aim=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(cam.position,target,camUp));cam.quaternion.slerp(aim,1-Math.exp(-12*dt))}
  }else{cam.position.set(50,40,-70);cam.lookAt(0,0,0)}
  ren.render(scene,cam)}
 requestAnimationFrame(frame);
